@@ -293,6 +293,15 @@ nvm use default
 - `.nvmrc`；
 - 版本号或 Git commit 等可追溯信息。
 
+**配置 npm registry（可选）**
+
+生产环境和 CI 优先使用团队认可的 registry。无需换源时，直接执行下方的安装步骤。
+
+- **临时换源**：仅本次安装使用 npmmirror，把下方的安装命令替换为 `npm ci --omit=dev --registry=https://registry.npmmirror.com`。
+- **当前用户换源**：用应用用户执行 `npm config set registry https://registry.npmmirror.com --location=user`，对该用户的项目生效，项目级配置可覆盖它。
+- **项目固定源**：在 `package.json` 所在目录执行 `npm config set registry https://registry.npmmirror.com --location=project`，将镜像源写入项目的 `.npmrc`。镜像地址可替换为团队认可的地址。不要把访问令牌写入提交到仓库的 `.npmrc`。
+- **查看当前配置**：用应用用户在项目目录执行 `npm config get registry`。如果 `package-lock.json` 中的 `resolved` 指向其他自定义 registry，换源后仍可能访问旧地址，不要为换源直接删除锁文件。
+
 如果生产服务器需要安装运行依赖，在 `/data/soft/myapp` 下使用应用用户执行：
 
 ```bash
