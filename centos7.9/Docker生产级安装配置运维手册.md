@@ -124,9 +124,9 @@ cat > /etc/docker/daemon.json << 'EOF'
 {
   "data-root": "/data/docker",
   "registry-mirrors": [
+    "https://docker.m.daocloud.io",
     "https://docker.xuanyuan.me",
     "https://docker.1ms.run",
-    "https://docker.m.daocloud.io",
     "https://ccr.ccs.tencentyun.com"
   ],
   "exec-opts": ["native.cgroupdriver=systemd"],
