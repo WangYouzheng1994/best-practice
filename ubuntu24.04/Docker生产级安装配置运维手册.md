@@ -31,6 +31,7 @@ sudo apt install ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
+
 printf 'Types: deb
 URIs: https://download.docker.com/linux/ubuntu
 Suites: noble
@@ -38,7 +39,9 @@ Components: stable
 Architectures: %s
 Signed-By: /etc/apt/keyrings/docker.asc
 ' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/docker.sources
+
 sudo apt update
+
 apt-cache policy docker-ce docker-ce-cli containerd.io docker-compose-plugin
 ```
 
@@ -147,11 +150,14 @@ dockerd --validate --config-file=/etc/docker/daemon.json
 
 ## 5. 启动 Docker
 
+仅当 Docker 的数据目录配置为 `/data/docker` 时，添加下面的挂载保护。先执行 `findmnt --mountpoint /data -o SOURCE,TARGET,FSTYPE`，确认 `/data` 已挂载到预期数据盘。如果没有输出或来源不对，先停在这里，不要直接挂盘或重启 Docker。
+
 ```bash
-systemctl edit docker.service
+sudo mkdir -p /etc/systemd/system/docker.service.d
+sudo vim /etc/systemd/system/docker.service.d/10-data-mount.conf
 ```
 
-写入挂载依赖：
+如果已有挂载依赖的 drop-in，先核对并更新原文件，不重复配置。写入：
 
 ```ini
 [Unit]
@@ -159,11 +165,22 @@ RequiresMountsFor=/data/docker
 AssertPathIsMountPoint=/data
 ```
 
+保存后重新加载 systemd 配置，不会重启 Docker：
+
 ```bash
-systemctl daemon-reload
-systemctl enable docker
-systemctl restart docker
+sudo systemctl daemon-reload
+systemctl show docker.service -p DropInPaths
+systemctl cat docker.service
 ```
+
+`DropInPaths` 应列出 `10-data-mount.conf`（或更新的原文件），`systemctl cat` 应显示上面的两条设置。未通过先检查文件，不要重启。
+
+```bash
+sudo systemctl enable docker.service
+systemctl is-active docker.service
+```
+
+如果服务已经是 `active`，不必为验证挂载配置立即重启；挂载保护在下次启动时检查。首次启动用 `sudo systemctl start docker.service`，需要重启时安排维护窗口。
 
 ---
 

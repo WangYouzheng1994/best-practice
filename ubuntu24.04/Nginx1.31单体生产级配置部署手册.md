@@ -1080,7 +1080,8 @@ EOF
 ### 12.1 写入 systemd 服务文件
 
 ```bash
-cat > /etc/systemd/system/nginx.service << 'EOF'
+#cat > /etc/systemd/system/nginx.service << 'EOF'
+sudo vim /etc/systemd/system/nginx.service
 [Unit]
 Description=Nginx HTTP and reverse proxy server
 After=network-online.target remote-fs.target nss-lookup.target
@@ -1102,7 +1103,7 @@ RestartSec=5s
 
 [Install]
 WantedBy=multi-user.target
-EOF
+#EOF
 ```
 
 ### 12.2 加载并设置开机自启
