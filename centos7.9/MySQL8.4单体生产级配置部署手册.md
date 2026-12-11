@@ -100,6 +100,11 @@ ldd --version | head -1
 rpm -qa | grep '^glibc'
 ```
 
+- `ldd` 首行的 glibc 版本应为 `2.17` 或更高，例如 `ldd (GNU libc) 2.17`。
+- RPM 输出应包含主库包，例如 `glibc-2.17-*.x86_64`。再用 `uname -m` 确认主机返回 `x86_64`，与本手册的归档包一致。
+
+两项通过后再选包。解压后按第 4 节检查 `mysqld` 和 `mysql` 的运行库；两者均不得出现 `not found`，否则不要初始化。
+
 ### 2.3 确认是否存在 MariaDB 或旧 MySQL
 
 CentOS 7 默认可能安装 MariaDB 库或服务。安装前必须确认是否存在历史数据，禁止直接删除未知实例。

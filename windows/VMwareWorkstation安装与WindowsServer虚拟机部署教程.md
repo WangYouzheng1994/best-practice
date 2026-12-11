@@ -1065,6 +1065,20 @@ Test-NetConnection 223.5.5.5 -Port 53
 ### windows 2022
 Windows Server 2022 Datacenter（WX4NM-KYWYW-QJJR4-XV3QB-6VM33）
 Windows Server 2022 Standard（VDYBN-27WPP-V4HQT-9VMD4-VMK7H）
+
+
+【激活】以数据中心版为例
+
+slmgr /upk
+
+slmgr /ipk WX4NM-KYWYW-QJJR4-XV3QB-6VM33
+
+slmgr /skms kms.03k.org
+
+slmgr /ato
+
+标准版2022转为数据中心版2022
+
 ---
 ### windows 2019
 windows server 2019 + SN

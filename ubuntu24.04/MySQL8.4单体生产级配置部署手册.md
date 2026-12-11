@@ -95,12 +95,17 @@ systemctl status chronyd --no-pager
 
 ### 2.2 glibc 版本检查
 
-用 `ldd --version` 和 `dpkg --print-architecture` 检查系统 ABI 与架构；不要更换系统 glibc。
+确认主机满足本手册示例包的 glibc 和架构要求；不要更换系统 glibc。
 
 ```bash
 ldd --version | head -1
 dpkg-query -W libc6
 ```
+
+- 第一行看 glibc 版本：输出末尾应为 `2.28` 或更高。示例 `ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39`，符合要求。
+- 第二行看 `libc6` 的架构与版本：示例 `libc6:amd64  2.39-0ubuntu8.12`，`amd64` 对应下载页的 `x86, 64-bit`。如果输出未显示架构，执行 `dpkg --print-architecture`，应返回 `amd64`。
+
+两项通过即可选用第 4 节的包；解压后仍须做运行库检查。
 
 ### 2.3 确认是否存在 MariaDB 或旧 MySQL
 
@@ -148,7 +153,7 @@ apt update
 apt install lsof net-tools tar xz-utils libaio1t64 libnuma1 libncurses6 libtinfo6 libssl3t64 openssl perl libjson-perl
 ```
 
-解压后运行第 4 节的 `ldd` 检查。特别注意：Noble 的 `libaio1t64` 不保证提供旧二进制要求的 `libaio.so.1`；若有 `not found`，不要继续初始化，换用支持 Noble 的官方构建或 APT 包。
+解压后运行第 4 节的 `ldd` 检查。特别注意：Noble 的 `libaio1t64` 不保证提供旧二进制要求的 `libaio.so.1`；若有 `not found`，不要继续初始化，换用经验证兼容 Noble 的官方 Generic 构建，不手工伪造库软链接。
 
 ### 3.3 创建数据目录规划
 
@@ -195,7 +200,7 @@ findmnt /data
 
 在有外网的办公机、跳板机或制品构建机上下载 MySQL 8.4 Linux Generic 二进制包，然后上传到公司制品库或目标服务器。
 
-从官方 Linux Generic 下载页选择适用于 Ubuntu 24.04 的架构与 ABI。下文归档文件名和解压目录为示例，必须按实际下载的同一个版本统一替换。若依赖无法满足，改用支持 Ubuntu 24.04 的官方 MySQL 8.4 APT 包，不创建伪造的 ABI 软链接。
+在 [MySQL 官方下载页](https://dev.mysql.com/downloads/mysql/) 选择 `8.4.13.1 LTS` → `Linux - Generic` → `Linux - Generic (glibc 2.28) (x86, 64-bit), Compressed TAR Archive`（完整包）。下载 `mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz` 及对应的 `Signature`，不要选 DEB Bundle、ARM 或 Test Suite。
 
 目标服务器标准存放目录：
 
@@ -213,11 +218,11 @@ rz -be
 上传后的文件示例：
 
 ```text
-/data/module/mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz
-/data/module/mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz.sha256
+/data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz
+/data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz.sha256
 ```
 
-> 说明：本文按团队当前使用的 `8.4.9` 编写。生产环境不要使用来源不明的第三方重打包版本。
+> 说明：本文按团队当前使用的 `8.4.13.1` 编写。生产环境不要使用来源不明的第三方重打包版本。
 
 ### 4.2 校验安装包
 
@@ -225,13 +230,13 @@ rz -be
 
 ```bash
 cd /data/module
-sha256sum -c mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz.sha256
+sha256sum -c mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz.sha256
 ```
 
 如果制品库只提供 SHA256 字符串，则使用以下方式比对：
 
 ```bash
-sha256sum mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz
+sha256sum mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz
 ```
 
 校验通过后再继续安装。校验值应登记到部署记录或资产台账中。
@@ -242,20 +247,21 @@ sha256sum mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz
 
 ```bash
 cd /data/module
-tar -xJvf mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz -C /data/module/
+tar -xJvf mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz -C /data/module/
 ```
 
 创建稳定软链接：
 
 ```bash
 cd /data/module
-ln -sfn mysql-8.4.9-linux-glibc2.17-x86_64 mysql
+# 首次安装：mysql 必须不存在；已有入口不要覆盖
+ln -sT mysql-8.4.13.1-linux-glibc2.28-x86_64 mysql
 ```
 
 确认目录：
 
 ```bash
-ls -ld /data/module/mysql-8.4.9-linux-glibc2.17-x86_64 /data/module/mysql
+ls -ld /data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64 /data/module/mysql
 ls -l /data/module/mysql/bin/mysql /data/module/mysql/bin/mysqld
 ```
 
@@ -300,11 +306,16 @@ which mysqld
 ### 4.5 检查动态库依赖
 
 ```bash
-ldd /data/module/mysql/bin/mysqld | grep 'not found' || true
-ldd /data/module/mysql/bin/mysql | grep 'not found' || true
+ldd /data/module/mysql/bin/mysqld
+ldd /data/module/mysql/bin/mysql
 ```
 
-如果存在 `not found`，必须补齐依赖后再初始化。
+两条命令均不得出现 `not found`。通过后确认服务端和客户端均能输出 `8.4.13.1`，再初始化：
+
+```bash
+/data/module/mysql/bin/mysqld --version
+/data/module/mysql/bin/mysql --version
+```
 
 ### 4.6 清理默认 MariaDB 干扰
 
@@ -338,10 +349,10 @@ id mysql || useradd -r -s /usr/sbin/nologin mysql
 设置安装目录和实例目录权限：
 
 ```bash
-chown -R root:root /data/module/mysql-8.4.9-linux-glibc2.17-x86_64
+chown -R root:root /data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64
 chown -h root:root /data/module/mysql
 chown -R mysql:mysql /data/module/mysql/{data,binlog,relaylog,undo,tmp,logs,backup,run}
-chmod 755 /data/module/mysql-8.4.9-linux-glibc2.17-x86_64
+chmod 755 /data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64
 chmod 750 /data/module/mysql/{data,binlog,relaylog,undo,tmp,logs,backup,run}
 ```
 
@@ -350,7 +361,7 @@ chmod 750 /data/module/mysql/{data,binlog,relaylog,undo,tmp,logs,backup,run}
 确认权限：
 
 ```bash
-ls -ld /data/module/mysql /data/module/mysql-8.4.9-linux-glibc2.17-x86_64
+ls -ld /data/module/mysql /data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64
 ls -ld /data/module/mysql/{conf,data,binlog,relaylog,undo,tmp,logs,backup,run}
 ```
 
@@ -811,22 +822,23 @@ cp /data/module/mysql/conf/my.cnf /data/module/mysql/conf/my.cnf.bak.$(date +%F-
 
 ```bash
 cd /opt/software/mysql
-sha256sum -c mysql-8.4.y-linux-glibc2.17-x86_64.tar.xz.sha256
+sha256sum -c mysql-8.4.y-linux-glibc2.28-x86_64.tar.xz.sha256
 ```
 
 解压新版本：
 
 ```bash
-tar -xJf mysql-8.4.y-linux-glibc2.17-x86_64.tar.xz -C /data/module/
-chown -R root:root /data/module/mysql-8.4.y-linux-glibc2.17-x86_64
-chmod 755 /data/module/mysql-8.4.y-linux-glibc2.17-x86_64
+tar -xJf mysql-8.4.y-linux-glibc2.28-x86_64.tar.xz -C /data/module/
+chown -R root:root /data/module/mysql-8.4.y-linux-glibc2.28-x86_64
+chmod 755 /data/module/mysql-8.4.y-linux-glibc2.28-x86_64
 ```
 
 停机窗口内切换：
 
 ```bash
 systemctl stop mysqld
-ln -sfn mysql-8.4.y-linux-glibc2.17-x86_64 /data/module/mysql
+# 确认 /data/module/mysql 是软链接后再切换
+ln -sfnT mysql-8.4.y-linux-glibc2.28-x86_64 /data/module/mysql
 mysqld --defaults-file=/data/module/mysql/conf/my.cnf --validate-config
 systemctl start mysqld
 systemctl status mysqld --no-pager
@@ -860,7 +872,8 @@ ls -ld /data/module/mysql-8.4.*
 
 ```bash
 systemctl stop mysqld
-ln -sfn mysql-8.4.9-linux-glibc2.17-x86_64 /data/module/mysql
+# 确认 /data/module/mysql 是软链接后再切换
+ln -sfnT mysql-8.4.13.1-linux-glibc2.28-x86_64 /data/module/mysql
 cp /data/module/mysql/conf/my.cnf.bak.<时间戳> /data/module/mysql/conf/my.cnf
 mysqld --defaults-file=/data/module/mysql/conf/my.cnf --validate-config
 systemctl start mysqld
@@ -890,16 +903,16 @@ Generic 二进制安装不进入 dpkg 数据库，因此团队必须维护资产
 | -------- | ----------------------------------------------------------------------- |
 | 主机名      | `mysql-prod-01`                                                         |
 | 内网 IP    | `10.10.10.15`                                                           |
-| MySQL 版本 | `8.4.9`                                                                 |
-| 安装包名称    | `mysql-8.4.9-linux-glibc2.17-x86_64.tar.xz`                             |
+| MySQL 版本 | `8.4.13.1`                                                                 |
+| 安装包名称    | `mysql-8.4.13.1-linux-glibc2.28-x86_64.tar.xz`                             |
 | SHA256   | `<实际校验值>`                                                               |
-| 当前软链接    | `/data/module/mysql -> /data/module/mysql-8.4.9-linux-glibc2.17-x86_64` |
+| 当前软链接    | `/data/module/mysql -> /data/module/mysql-8.4.13.1-linux-glibc2.28-x86_64` |
 | 配置文件     | `/data/module/mysql/conf/my.cnf`                                        |
 | 数据目录     | `/data/module/mysql/data`                                               |
 | 端口       | `13306`                                                                 |
 | 部署人      | `<姓名>`                                                                  |
 | 部署时间     | `<YYYY-MM-DD HH:MM>`                                                    |
-| 回滚版本     | `mysql-8.4.w-linux-glibc2.17-x86_64`                                    |
+| 回滚版本     | `mysql-8.4.w-linux-glibc2.28-x86_64`                                    |
 
 
 ### 11.6 备份建议

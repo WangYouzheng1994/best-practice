@@ -6,33 +6,33 @@
 
 ## 目录
 
-1. [硬件与系统信息确认](#step-01)
-2. [APT 镜像源配置](#step-02)
-3. [基础工具安装](#step-03)
-4. [系统补丁更新](#step-04)
-5. [Hostname 与 hosts 配置](#step-05)
-6. [时区与时间同步](#step-06)
+1. [硬件与系统信息确认（重要）](#step-01)
+2. [APT 镜像源配置（重要）](#step-02)
+3. [基础工具安装（重要）](#step-03)
+4. [系统补丁更新（重要）](#step-04)
+5. [Hostname 与 hosts 配置（重要）](#step-05)
+6. [时区与时间同步（重要）](#step-06)
 7. [关闭不必要服务](#step-07)
 8. [用户与密码策略加固](#step-08)
 9. [SSH 安全加固](#step-09)
 10. [AppArmor 配置](#step-10)
-11. [主机防火墙基线](#step-11)
+11. [主机防火墙基线（重要）](#step-11)
 12. [fail2ban 防暴力破解](#step-12)
 13. [/tmp 分区加固](#step-13)
 14. [auditd 审计日志](#step-14)
 15. [Swap 与内存管理](#step-15)
 16. [Transparent Huge Pages (THP) 配置](#step-16)
-17. [挂载参数优化](#step-17)
+17. [挂载参数优化（重要）](#step-17)
 18. [磁盘 I/O 调度器配置](#step-18)
 19. [内核参数优化 (sysctl)](#step-19)
-20. [文件句柄数限制](#step-20)
+20. [文件句柄数限制（重要）](#step-20)
 21. [网络接口优化](#step-21)
 22. [SysRq 紧急调试开关](#step-22)
-23. [JDK 安装与环境变量设置](#step-23)
+23. [JDK 安装与环境变量设置（重要）](#step-23)
 24. [Maven 安装与环境变量设置](#step-24)
-25. [常用诊断工具安装](#step-25)
+25. [常用诊断工具安装（重要）](#step-25)
 26. [Docker 安装与配置](#step-26)
-27. [日志配置](#step-27)
+27. [日志配置（重要）](#step-27)
 28. [Core Dump 配置](#step-28)
 
 - [附录：配置文件变更清单](#appendix)
@@ -41,7 +41,7 @@
 
 <a id="step-01"></a>
 
-## 1. 硬件与系统信息确认
+## 1. 硬件与系统信息确认（重要）
 
 **目的：** 确认硬件配置满足生产最低要求。
 
@@ -202,7 +202,7 @@ sudo chmod 0644 /etc/profile.d/myenv.sh
 
 <a id="step-02"></a>
 
-## 2. APT 镜像源配置
+## 2. APT 镜像源配置（重要）
 
 检查 `/etc/apt/sources.list.d/ubuntu.sources` 或实际生效的源配置，内网源须保留签名验证，覆盖 `noble`、`noble-updates`、`noble-security`；不要用 `trusted=yes` 绕过签名验证。
 
@@ -213,7 +213,7 @@ sudo chmod 0644 /etc/profile.d/myenv.sh
 ```bash
 dpkg --print-architecture
 sudo cp -a --no-clobber /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources.bak
-sudoedit /etc/apt/sources.list.d/ubuntu.sources
+sudo vim /etc/apt/sources.list.d/ubuntu.sources
 ```
 
 按 `dpkg --print-architecture` 的输出修改 Ubuntu 官方源各段（含安全更新段）的 `URIs:`，不要改第三方源：
@@ -227,18 +227,19 @@ sudoedit /etc/apt/sources.list.d/ubuntu.sources
 
 <a id="step-03"></a>
 
-## 3. 基础工具安装
+## 3. 基础工具安装（重要）
 
 ```bash
 sudo apt update
-sudo apt install curl ca-certificates rsync lsof jq dnsutils sysstat ethtool
+sudo apt install curl ca-certificates rsync lsof jq dnsutils sysstat ethtool vim
+vim --version
 ```
 
 ---
 
 <a id="step-04"></a>
 
-## 4. 系统补丁更新
+## 4. 系统补丁更新（重要）
 
 ```bash
 sudo apt update
@@ -252,9 +253,9 @@ sudo apt upgrade
 
 <a id="step-05"></a>
 
-## 5. Hostname 与 hosts 配置
+## 5. Hostname 与 hosts 配置（重要）
 
-审批主机名后用 `sudo hostnamectl set-hostname app-01` 设置，核对 `getent hosts app-01` 与 DNS；必要时用 `sudoedit /etc/hosts` 修正已有本机映射，不写入漂移的业务地址。
+审批主机名后用 `sudo hostnamectl set-hostname app-01` 设置，核对 `getent hosts app-01` 与 DNS；必要时用 `sudo vim /etc/hosts` 修正已有本机映射，不写入漂移的业务地址。
 
 ### 操作步骤
 
@@ -264,9 +265,25 @@ sudo apt upgrade
 hostnamectl status
 sudo cp -a /etc/hosts /etc/hosts.before-init
 sudo hostnamectl set-hostname app-01
-sudoedit /etc/hosts
+sudo vim /etc/hosts
+```
+
+在 `/etc/hosts` 中找到旧主机名对应的本机映射。例如，原来是 `127.0.1.1 ubuntu-server`，就把这一行改成：
+
+```text
+127.0.1.1 app-01
+```
+
+保留 `127.0.0.1 localhost`、IPv6 条目和其他主机的映射。已有正确映射就不用改；若站点规定通过企业 DNS 和固定管理 IP 解析本机名，不要再添加一条回环映射，也不要填入可能漂移的业务 IP。
+
+`/etc/hosts` 保存后，新的本机查询即可使用该映射，不需要重启或重载服务。保存后执行：
+
+```bash
+hostnamectl --static
 getent hosts app-01
 ```
+
+第一条应输出 `app-01`。按回环示例配置时，第二条应返回 `127.0.1.1` 和 `app-01`；按企业 DNS 策略配置时，应返回预期的管理地址。`getent` 验证的是本机解析；如有其他节点需要访问，再从对应节点检查解析是否指向正确地址。
 
 失败时恢复原主机名和 `/etc/hosts`，重新验证解析。
 
@@ -274,23 +291,30 @@ getent hosts app-01
 
 <a id="step-06"></a>
 
-## 6. 时区与时间同步
+## 6. 时区与时间同步（重要）
 
-用 `timedatectl status` 检查时区和同步，按策略用 `sudo timedatectl set-timezone UTC` 设置时区。使用内部 NTP 的节点按[集群手册](Ubuntu24.04内网集群服务器增量配置手册.md)配置。
+### 设置时区
 
-### 操作步骤
-
-单机按站点策略选择时区；使用内网 Chrony 的节点按增量手册第 6 节操作，不同时运行两套校时服务。
+按站点策略选择时区，下面以 `Asia/Shanghai` 为例：
 
 ```bash
 timedatectl list-timezones
 sudo timedatectl set-timezone Asia/Shanghai
 timedatectl status
+```
+
+无需重启。确认 `Time zone` 显示 `Asia/Shanghai` 和 `+0800`；若使用其他时区，则以实际设置为准。
+
+### 验证时间同步
+
+在 `timedatectl status` 中确认 `System clock synchronized: yes`。使用内网 Chrony 的节点按[集群手册第 6 节](Ubuntu24.04内网集群服务器增量配置手册.md#6-集群时间同步体系)配置，不同时运行两套校时服务。仅在使用 Chrony 的主机上执行：
+
+```bash
 chronyc tracking
 chronyc sources -v
 ```
 
-`Asia/Shanghai` 为示例；最后两条只用于已安装 Chrony 的主机。
+确认 `Leap status` 为 `Normal`，且 `chronyc sources -v` 中有标记为 `^*` 的预期 NTP 源。
 
 ---
 
@@ -360,7 +384,7 @@ ssh-copy-id opsuser@app-01
 ssh -o PreferredAuthentications=publickey opsuser@app-01
 ```
 
-在保留的管理会话中用 `sudoedit /etc/ssh/sshd_config.d/00-site.conf` 写入站点策略。用 `sshd -T` 核对包含顺序，再 reload；如 SSH 端口有变动，先验证 UFW、外层 ACL 和实际 socket 监听。
+在保留的管理会话中用 `sudo vim /etc/ssh/sshd_config.d/00-site.conf` 写入站点策略。用 `sshd -T` 核对包含顺序，再 reload；如 SSH 端口有变动，先验证 UFW、外层 ACL 和实际 socket 监听。
 
 ---
 
@@ -385,7 +409,7 @@ sudo journalctl -k -b --grep=apparmor
 
 <a id="step-11"></a>
 
-## 11. 主机防火墙基线
+## 11. 主机防火墙基线（重要）
 
 UFW 规则和回退按[基本操作手册](基本操作手册.md)执行，端口按[统一规划规范](服务器端口统一规划规范.md)开通；复核 `sudo ufw status verbose`。Docker 发布端口还须按 Docker 手册单独检查。
 
@@ -404,6 +428,24 @@ sudo ufw status verbose
 
 从批准和未批准来源分别验证。错加规则时用 `sudo ufw delete 实际编号` 删除该规则，再次检查编号和连接。
 
+### 按站点策略关闭 UFW
+
+关闭不是默认步骤。只有站点允许由安全组、外层防火墙或网络 ACL 接管访问控制，且已确认这些规则覆盖公网和内网访问时，才关闭 UFW。若 UFW 是唯一的入口限制，保持启用。关闭前先查看监听端口和当前规则：
+
+```bash
+sudo ss -lntup
+sudo ufw status numbered
+```
+
+确认外层策略已生效并保留控制台，再执行：
+
+```bash
+sudo ufw disable
+sudo ufw status verbose
+```
+
+应显示 `Status: inactive`，无需重启。这只说明 UFW 已关闭，不代表其他防火墙规则也已关闭。分别从批准和未批准的来源测试实际服务端口：批准来源应能连接，未批准来源应不可达。若发现意外暴露，先核对原规则允许当前 SSH 管理来源，再用 `sudo ufw enable` 恢复并复验。
+
 ---
 
 <a id="step-12"></a>
@@ -418,7 +460,7 @@ Fail2ban 仅在明确有需求时安装。在 `/etc/fail2ban/jail.d/` 添加站�
 
 ```bash
 sudo apt install fail2ban python3-systemd
-sudoedit /etc/fail2ban/jail.d/sshd.local
+sudo vim /etc/fail2ban/jail.d/sshd.local
 sudo fail2ban-client -t
 sudo systemctl enable --now fail2ban
 sudo fail2ban-client reload
@@ -446,7 +488,7 @@ findmnt --mountpoint /tmp
 ls -ld /tmp
 df -h /tmp
 sudo cp -a /etc/fstab /etc/fstab.before-tmp
-sudoedit /etc/fstab
+sudo vim /etc/fstab
 sudo findmnt --verify --verbose
 ```
 
@@ -466,7 +508,7 @@ sudo findmnt --verify --verbose
 
 ```bash
 sudo apt install auditd
-sudoedit /etc/audit/rules.d/50-site.rules
+sudo vim /etc/audit/rules.d/50-site.rules
 sudo augenrules --check
 sudo augenrules --load
 sudo auditctl -l
@@ -510,7 +552,7 @@ sudo sysctl -w vm.swappiness=10
 
 ### 操作步骤
 
-应用确认需要关闭 THP 时，先记录旧值，在测试主机临时验证。
+应用确认需要关闭 THP 时，先记录旧值，在测试主机临时验证。部署 Redis 的主机应在 Redis 启动前将宿主机 THP 设为 `never`，容器部署也一样。
 
 ```bash
 cat /sys/kernel/mm/transparent_hugepage/enabled
@@ -525,7 +567,7 @@ cat /sys/kernel/mm/transparent_hugepage/enabled
 
 <a id="step-17"></a>
 
-## 17. 挂载参数优化
+## 17. 挂载参数优化（重要）
 
 检查：`lsblk -f`、`findmnt -T /data`。
 
@@ -583,7 +625,7 @@ cat /sys/block/sdb/queue/scheduler
 
 ```bash
 sysctl net.core.somaxconn
-sudoedit /etc/sysctl.d/90-site.conf
+sudo vim /etc/sysctl.d/90-site.conf
 sudo sysctl -p /etc/sysctl.d/90-site.conf
 sysctl net.core.somaxconn
 ```
@@ -594,22 +636,52 @@ sysctl net.core.somaxconn
 
 <a id="step-20"></a>
 
-## 20. 文件句柄数限制
+## 20. 文件句柄数限制（重要）
 
-systemd 服务的文件句柄使用 drop-in 中的 `LimitNOFILE=`，用 `systemctl show 服务名 -p LimitNOFILE` 核对；不要把登录 shell 的 `ulimit` 当成服务配置。
+全局统一设置 soft（当前限制）和 hard（可提高的上限）。以下以两者均为 `65536` 为例，按主机基线填写。已有同名配置先备份，再更新对应条目。
 
-### 操作步骤
-
-仅在目标服务确实需要时，用 `systemctl edit` 写入 `[Service]` 和 `LimitNOFILE=65536`。替换实际服务名。
+### systemd 系统服务
 
 ```bash
-sudo systemctl edit 实际服务名
-sudo systemctl daemon-reload
-sudo systemctl restart 实际服务名
-systemctl show 实际服务名 -p LimitNOFILE -p MainPID
+sudo mkdir -p /etc/systemd/system.conf.d
+sudo vim /etc/systemd/system.conf.d/90-nofile.conf
 ```
 
-再查看实际进程的 `/proc/实际PID/limits`。失败时只撤销这次写入的 drop-in 并重启复验。
+写入：
+
+```ini
+[Manager]
+DefaultLimitNOFILE=65536:65536
+```
+
+保存后使全局默认值生效：
+
+```bash
+sudo systemctl daemon-reexec
+```
+
+已运行的服务在下次启动后才使用新默认值。维护窗口重启主机或相应服务后，检查实际进程：
+
+```bash
+sudo grep -E '^Limit|^Max open files' /proc/实际PID/limits
+```
+
+`Max open files` 的 `Soft Limit` 和 `Hard Limit` 应均为 `65536`。如不符，先检查该服务是否已有显式 `LimitNOFILE=`；显式设置优先于全局默认值。
+
+### SSH 等 PAM 登录会话
+
+```bash
+sudo vim /etc/security/limits.d/90-nofile.conf
+```
+
+写入：
+
+```text
+* soft nofile 65536
+* hard nofile 65536
+```
+
+保存后重新建立普通用户的 SSH 会话，然后执行 `ulimit -Sn` 和 `ulimit -Hn`，两条都应输出 `65536`。旧会话不会变化；上述通配规则不适用于 `root`，也不用于验证 systemd 服务。
 
 ---
 
@@ -649,7 +721,7 @@ sudo ethtool -g enp1s0
 
 ```bash
 sysctl kernel.sysrq
-sudoedit /etc/sysctl.d/91-sysrq.conf
+sudo vim /etc/sysctl.d/91-sysrq.conf
 sudo sysctl -p /etc/sysctl.d/91-sysrq.conf
 sysctl kernel.sysrq
 ```
@@ -660,7 +732,7 @@ sysctl kernel.sysrq
 
 <a id="step-23"></a>
 
-## 23. JDK 安装与环境变量设置
+## 23. JDK 安装与环境变量设置（重要）
 
 先用 `apt-cache policy openjdk-17-jdk` 核对版本，再执行 `sudo apt install openjdk-17-jdk`，用 `java -version` 验证。
 
@@ -712,7 +784,7 @@ readlink -f /data/module/jdk21
 sudo touch /etc/profile.d/myenv.sh
 sudo chown root:root /etc/profile.d/myenv.sh
 sudo chmod 644 /etc/profile.d/myenv.sh
-sudoedit /etc/profile.d/myenv.sh
+sudo vim /etc/profile.d/myenv.sh
 ```
 
 例如，手动安装 JDK 时可按下面的格式配置，把路径替换为本机实际的 JDK 目录。先确认 `$JAVA_HOME/bin/java` 对应的文件存在；如果已经配置过 JDK，更新原有配置，不要另加一份。
@@ -759,7 +831,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
    /data/module/apache-maven-3.9.16/bin/mvn -version
    ```
 
-首次安装时建立入口，再按第 23 节用 `sudoedit /etc/profile.d/myenv.sh` 追加环境变量，不另建脚本。Maven 3.9 不需要设置 `M2_HOME`。
+首次安装时建立入口，再按第 23 节用 `sudo vim /etc/profile.d/myenv.sh` 追加环境变量，不另建脚本。Maven 3.9 不需要设置 `M2_HOME`。
 
 ```bash
 sudo ln -sT /data/module/apache-maven-3.9.16 /data/module/maven
@@ -785,7 +857,7 @@ mvn -version
 ```bash
 settings=/data/module/maven/conf/settings.xml
 sudo cp -a -- "$settings" "$settings.bak.$(date +%Y%m%d-%H%M%S)"
-sudoedit "$settings"
+sudo vim "$settings"
 sudo chown root:root "$settings"
 sudo chmod 644 "$settings"
 ```
@@ -809,7 +881,7 @@ sudo chmod 644 "$settings"
 
 <a id="step-25"></a>
 
-## 25. 常用诊断工具安装
+## 25. 常用诊断工具安装（重要）
 
 诊断时优先使用已安装的 `ip`、`ss`、`vmstat`；需要 I/O、DNS 或网卡排查时使用 `iostat -xz 1`、`dig` 和 `ethtool`（按需从 APT 安装 `ethtool`）。
 
@@ -838,24 +910,50 @@ systemctl list-timers --all 'sysstat*'
 
 <a id="step-27"></a>
 
-## 27. 日志配置
+## 27. 日志配置（重要）
 
-按站点要求在 `/etc/systemd/journald.conf.d/` 配置日志保留和容量，持久日志可设置 `Storage=persistent`，容量参数按磁盘预算选择；用 `systemd-analyze cat-config systemd/journald.conf` 核对配置，应用后用 `journalctl --disk-usage` 和 `journalctl --list-boots` 验证。本机日志不代替远端归档。
+### 27.1 journald：系统日志
 
-### 操作步骤
-
-用编辑器建立站点配置。journald drop-in 内使用 `[Journal]`，示例 `Storage=persistent`、`SystemMaxUse=1G`；容量按业务调整。
+已有同名配置先备份。创建或编辑站点配置：
 
 ```bash
 sudo mkdir -p /etc/systemd/journald.conf.d
-sudoedit /etc/systemd/journald.conf.d/90-site.conf
+sudo vim /etc/systemd/journald.conf.d/90-site.conf
+```
+
+写入以下内容；`1G` 按系统盘预算调整。
+
+```ini
+[Journal]
+Storage=persistent
+SystemMaxUse=1G
+```
+
+保存后核对配置并重启 journald，无需重启主机：
+
+```bash
 systemd-analyze cat-config systemd/journald.conf
 sudo systemctl restart systemd-journald
-journalctl --disk-usage
+systemctl is-active systemd-journald
+sudo journalctl --disk-usage
+sudo journalctl --list-boots
+```
+
+服务应显示 `active`，日志占用应符合预算。下次计划重启后，用 `sudo journalctl -b -1 -n 20` 验证能读到上一次启动的日志。
+
+### 27.2 logrotate：文件日志
+
+先确认系统已有的规则和轮转定时器。组件装好后，根据实际日志路径，在 `/etc/logrotate.d/` 新建或更新对应规则。已有规则先备份，不给同一个文件重复配置。按需设置 `daily`、`rotate`、`compress`，并按组件手册配置轮转后重开日志的方式。
+
+```bash
+ls /etc/logrotate.d/
+systemctl list-timers --all logrotate.timer
 sudo logrotate -d /etc/logrotate.conf
 ```
 
-应用日志在 `/etc/logrotate.d/` 按实际路径和服务重开日志方式配置；维护窗口验证轮转和远端送达。
+`-d` 只预演，不会实际轮转。配置保存后无需重启服务，定时任务下次运行时会读取规则。确认定时器有下次运行时间、预演无报错；首次实际轮转后，确认旧日志已归档、新日志仍在写入。
+
+Docker 容器日志按 [Docker 手册](Docker生产级安装配置运维手册.md)配置，不直接轮转 Docker 管理的日志文件。MySQL binlog、Redis AOF/RDB 和 TDengine WAL 不归 logrotate 管。本机轮转不代替远端归档。
 
 ---
 

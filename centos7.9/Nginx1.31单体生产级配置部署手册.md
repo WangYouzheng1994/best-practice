@@ -485,8 +485,7 @@ mkdir -p /data/module/nginx/temp/proxy_temp
 mkdir -p /data/module/nginx/temp/fastcgi_temp
 mkdir -p /data/module/nginx/temp/uwsgi_temp
 mkdir -p /data/module/nginx/temp/scgi_temp
-mkdir -p /data/soft/www/vue-app/releases
-mkdir -p /data/soft/www/vue-app/backup
+mkdir -p /data/soft/www
 ```
 
 目录用途：
@@ -500,9 +499,7 @@ mkdir -p /data/soft/www/vue-app/backup
 | `/data/module/nginx/logs`         | 访问日志和错误日志       |
 | `/data/module/nginx/run`          | PID、lock 等运行时文件 |
 | `/data/module/nginx/temp`         | 代理、上传、临时响应文件    |
-| `/data/soft/www/vue-app/releases` | 前端版本发布目录        |
-| `/data/soft/www/vue-app/current`  | 当前生效前端版本软链接     |
-| `/data/soft/www/vue-app/backup`   | 前端回滚备份目录        |
+| `/data/soft/www` | 前端站点根目录 |
 
 
 ### 8.3 设置权限
@@ -510,7 +507,7 @@ mkdir -p /data/soft/www/vue-app/backup
 ```bash
 chown -R root:root /data/module/nginx
 chown -R nginx:nginx /data/module/nginx/logs /data/module/nginx/run /data/module/nginx/temp
-chown -R nginx:nginx /data/soft/www
+chown root:root /data/soft/www
 
 chmod 755 /data/module/nginx
 chmod 750 /data/module/nginx/conf
@@ -518,7 +515,6 @@ chmod 750 /data/module/nginx/conf/conf.d
 chmod 700 /data/module/nginx/conf/certs
 chmod 750 /data/module/nginx/logs /data/module/nginx/run /data/module/nginx/temp
 chmod 755 /data/soft/www
-chmod 755 /data/soft/www/vue-app
 ```
 
 证书私钥权限建议：
@@ -633,6 +629,17 @@ http {
 EOF
 ```
 
+### 9.3 站点配置文件命名规则
+
+在 `/data/module/nginx/conf/conf.d/` 下按实际集群名称命名。同一个集群的前端和后台分开写，文件名使用相同的集群名称作为前缀，后台文件加 `-app` 后缀。
+
+| 用途 | 命名规则 | 示例（集群名 `imes01`） |
+| --- | --- | --- |
+| 前端站点 | `<集群名>.conf` | `imes01.conf` |
+| 后台反向代理 | `backend/<集群名>-app.conf` | `backend/imes01-app.conf` |
+
+独立服务按服务名命名，例如 `nexus.conf`。修改后先按启动章节执行 `nginx -t`，通过后再重载。
+
 ### 9.4 公网入口防护配置说明
 
 #### 10.4.1 主配置与站点配置的协同关系
@@ -726,50 +733,100 @@ server {
 
 ## 10. Vue 前端站点配置
 
-### 10.1 准备示例前端目录
+站点配置中的 `root` 请指向 `/data/soft/www` 下已发布的实际目录，并确认存在 `index.html`。
 
-实际生产中，`dist` 目录应由 CI/CD 或发布人员上传。本文先准备一个最小示例页面，用于验证 Nginx 是否正常工作。
+### 10.1 写入 HTTP 站点配置
 
-```bash
-mkdir -p /data/soft/www/vue-app/releases/20260616_000001
-cat > /data/soft/www/vue-app/releases/20260616_000001/index.html << 'EOF'
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nginx Vue App</title>
-</head>
-<body>
-  <h1>Nginx Vue App is running</h1>
-</body>
-</html>
-EOF
-ln -sfn /data/soft/www/vue-app/releases/20260616_000001 /data/soft/www/vue-app/current
-chown -R nginx:nginx /data/soft/www/vue-app
-```
-
-真实 Vue 项目构建示例：
+**后台文件：`backend/imes01-app.conf`。** 先创建子目录，再编辑后台文件。它由站点的 `server` 块加载，不能放在主配置的 `conf.d/*.conf` 直接匹配范围内。按实际应用修改 API 和 WebSocket 路径。
 
 ```bash
-npm ci
-npm run build
+mkdir -p /data/module/nginx/conf/conf.d/backend
+vim /data/module/nginx/conf/conf.d/backend/imes01-app.conf
 ```
 
-构建完成后，将 `dist` 目录内容发布到类似目录：
+```nginx
+# 登录类敏感接口：单独加严限流（5r/min，防爆破）
+# 实际路径请按后端真实接口调整（如 /api/login、/api/user/login 等）
+location = /api/auth/login {
+    rewrite ^/api/(.*)$ /$1 break;
+    limit_req zone=login_req burst=3 nodelay;
 
-```text
-/data/soft/www/vue-app/releases/20260616_120000/
+    proxy_pass http://vue_app_backend;
+    proxy_http_version 1.1;
+
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port $server_port;
+
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+
+    proxy_buffering on;
+    proxy_buffer_size 16k;
+    proxy_buffers 8 64k;
+    proxy_busy_buffers_size 128k;
+
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+}
+
+location /api/ {
+    rewrite ^/api/(.*)$ /$1 break;
+    limit_req zone=api_req burst=20 nodelay;
+
+    proxy_pass http://vue_app_backend;
+    proxy_http_version 1.1;
+
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port $server_port;
+
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+
+    proxy_buffering on;
+    proxy_buffer_size 16k;
+    proxy_buffers 8 64k;
+    proxy_busy_buffers_size 128k;
+
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+}
+
+location /ws/ {
+    proxy_pass http://vue_app_backend;
+    proxy_http_version 1.1;
+
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
 ```
 
-### 10.2 写入 HTTP 站点配置
+**前端文件：`imes01.conf`。** 配置对外监听和静态站点；`upstream` 保留在文件顶部的 `http` 上下文，按实际后台地址修改。已有 `vue-app.conf` 时先备份并移出 `conf.d/*.conf` 加载范围，不与新站点同时加载。两个文件都准备好后，执行 `nginx -t`，通过后再按服务章节重载。
 
 暂时没有 HTTPS 证书时先使用本节 HTTP 配置；公网入口取得证书后改用第 11 章 HTTPS 配置。
 
-> **限流依赖说明**：本节站点配置中的 `limit_conn perip_conn 200`、`limit_req zone=login_req ...`、`limit_req zone=api_req ...`、`limit_req zone=perip_req ...` 都依赖第 10.2 节主配置 `nginx.conf` 中已经定义的 `limit_conn_zone` / `limit_req_zone`。如果未先写入主配置中的 zone 定义，`nginx -t` 会因找不到对应 zone 而失败。
+> **限流依赖说明**：本节站点配置中的 `limit_conn perip_conn 200`、`limit_req zone=login_req ...`、`limit_req zone=api_req ...`、`limit_req zone=perip_req ...` 都依赖第 9.2 节主配置 `nginx.conf` 中已经定义的 `limit_conn_zone` / `limit_req_zone`。如果未先写入主配置中的 zone 定义，`nginx -t` 会因找不到对应 zone 而失败。
 
 ```bash
-cat > /data/module/nginx/conf/conf.d/vue-app.conf << 'EOF'
+cat > /data/module/nginx/conf/conf.d/imes01.conf << 'EOF'
 upstream vue_app_backend {
     server 127.0.0.1:8080 max_fails=3 fail_timeout=30s;
     keepalive 32;
@@ -838,77 +895,7 @@ server {
         try_files $uri =404;
     }
 
-    # 登录类敏感接口：单独加严限流（防爆破）
-    location = /api/auth/login {
-        rewrite ^/api/(.*)$ /$1 break;
-        limit_req zone=login_req burst=3 nodelay;
-
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-
-        proxy_connect_timeout 5s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-
-        proxy_buffering on;
-        proxy_buffer_size 16k;
-        proxy_buffers 8 64k;
-        proxy_busy_buffers_size 128k;
-
-        proxy_next_upstream error timeout http_502 http_503 http_504;
-        proxy_next_upstream_tries 2;
-    }
-
-    location /api/ {
-        rewrite ^/api/(.*)$ /$1 break;
-        limit_req zone=api_req burst=20 nodelay;
-
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-
-        proxy_connect_timeout 5s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-
-        proxy_buffering on;
-        proxy_buffer_size 16k;
-        proxy_buffers 8 64k;
-        proxy_busy_buffers_size 128k;
-
-        proxy_next_upstream error timeout http_502 http_503 http_504;
-        proxy_next_upstream_tries 2;
-    }
-
-    location /ws/ {
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
+    include /data/module/nginx/conf/conf.d/backend/imes01-app.conf;
 
     location /nginx_status {
         stub_status;
@@ -960,10 +947,10 @@ chmod 644 /data/module/nginx/conf/certs/dhparam.pem
 
 公网生产系统推荐 HTTP（内网监听端口 `8088`）仅用于跳转 HTTPS（内网监听端口 `8443`）。本节同步给出 `default_server` 兜底、限流、敏感路径屏蔽、登录接口加严等全部公网入口必备防护，**这是生产入口的最终形态**。
 
-> **限流依赖说明**：本节 HTTPS 业务入口中的 `limit_conn perip_conn 200`、`limit_req zone=login_req ...`、`limit_req zone=api_req ...`、`limit_req zone=perip_req ...` 都依赖第 10.2 节主配置 `nginx.conf` 中已经定义的 `limit_conn_zone` / `limit_req_zone`。站点配置只负责引用，不应在 `conf.d/*.conf` 中重复定义 zone。
+> **限流依赖说明**：本节 HTTPS 业务入口中的 `limit_conn perip_conn 200`、`limit_req zone=login_req ...`、`limit_req zone=api_req ...`、`limit_req zone=perip_req ...` 都依赖第 9.2 节主配置 `nginx.conf` 中已经定义的 `limit_conn_zone` / `limit_req_zone`。站点配置只负责引用，不应在 `conf.d/*.conf` 中重复定义 zone。
 
 ```bash
-cat > /data/module/nginx/conf/conf.d/vue-app.conf << 'EOF'
+cat > /data/module/nginx/conf/conf.d/imes01.conf << 'EOF'
 upstream vue_app_backend {
     server 127.0.0.1:8080 max_fails=3 fail_timeout=30s;
     keepalive 32;
@@ -1064,78 +1051,7 @@ server {
         try_files $uri =404;
     }
 
-    # 登录类敏感接口：单独加严限流（5r/min，防爆破）
-    # 实际路径请按后端真实接口调整（如 /api/login、/api/user/login 等）
-    location = /api/auth/login {
-        rewrite ^/api/(.*)$ /$1 break;
-        limit_req zone=login_req burst=3 nodelay;
-
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-
-        proxy_connect_timeout 5s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-
-        proxy_buffering on;
-        proxy_buffer_size 16k;
-        proxy_buffers 8 64k;
-        proxy_busy_buffers_size 128k;
-
-        proxy_next_upstream error timeout http_502 http_503 http_504;
-        proxy_next_upstream_tries 2;
-    }
-
-    location /api/ {
-        rewrite ^/api/(.*)$ /$1 break;
-        limit_req zone=api_req burst=20 nodelay;
-
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-
-        proxy_connect_timeout 5s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-
-        proxy_buffering on;
-        proxy_buffer_size 16k;
-        proxy_buffers 8 64k;
-        proxy_busy_buffers_size 128k;
-
-        proxy_next_upstream error timeout http_502 http_503 http_504;
-        proxy_next_upstream_tries 2;
-    }
-
-    location /ws/ {
-        proxy_pass http://vue_app_backend;
-        proxy_http_version 1.1;
-
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-    }
+    include /data/module/nginx/conf/conf.d/backend/imes01-app.conf;
 
     location /nginx_status {
         stub_status;
@@ -1275,13 +1191,13 @@ systemctl status nginx
 配置变更前应先备份：
 
 ```bash
-cp /data/module/nginx/conf/conf.d/vue-app.conf /data/module/nginx/conf/conf.d/vue-app.conf.bak.$(date +%F-%H%M%S)
+cp /data/module/nginx/conf/conf.d/imes01.conf /data/module/nginx/conf/conf.d/imes01.conf.bak.$(date +%F-%H%M%S)
 ```
 
 回滚示例：
 
 ```bash
-cp /data/module/nginx/conf/conf.d/vue-app.conf.bak.2026-06-16-120000 /data/module/nginx/conf/conf.d/vue-app.conf
+cp /data/module/nginx/conf/conf.d/imes01.conf.bak.2026-06-16-120000 /data/module/nginx/conf/conf.d/imes01.conf
 /data/module/nginx/sbin/nginx -t -c /data/module/nginx/conf/nginx.conf
 systemctl reload nginx
 ```

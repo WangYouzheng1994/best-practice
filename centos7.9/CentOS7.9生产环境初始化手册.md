@@ -338,20 +338,30 @@ reboot
 # 示例: prod-mom-web01, prod-mom-db01
 hostnamectl set-hostname prod-mom-app01
 
-# 配置 hosts 文件
-cat >> /etc/hosts << 'EOF'
-# ---- 生产服务器节点 ----
+# 备份并编辑 hosts
+cp -a /etc/hosts "/etc/hosts.bak.$(date +%Y%m%d-%H%M%S)"
+vi /etc/hosts
+```
+
+把示例 IP 换成现场固定地址，只维护需要静态解析的节点。同名条目已有就更新，不重复追加；保留 `localhost`、IPv6 和其他无关条目。
+
+```text
 192.168.1.10    prod-mom-app01
 192.168.1.11    prod-mom-app02
 192.168.1.20    prod-mom-db01
 192.168.1.30    prod-mom-redis01
 192.168.1.40    prod-mom-nacos01
-EOF
-
-# 验证
-hostname
-cat /etc/hosts
 ```
+
+保存后无需重启。检查本机主机名和实际解析地址：
+
+```bash
+hostnamectl --static
+getent hosts prod-mom-app01
+getent hosts prod-mom-db01
+```
+
+按上面的示例，应分别看到主机名 `prod-mom-app01` 和地址 `192.168.1.10`、`192.168.1.20`。解析不符时检查同名条目；需要回退则恢复原主机名和备份文件，再执行上述检查。
 
 ---
 
@@ -359,41 +369,47 @@ cat /etc/hosts
 
 **目的：** 确保所有服务器时间一致，避免分布式场景下 token/签名校验失败。
 
+### 设置时区
+
 ```bash
-# 设置时区
 timedatectl set-timezone Asia/Shanghai
+timedatectl status
+```
 
-# 开启 NTP 同步
-timedatectl set-ntp yes
+无需重启。确认 `Time zone` 为 `Asia/Shanghai`，偏移为 `+0800`。
 
-# 安装 chrony（CentOS 7 推荐用 chrony 替代 ntpd）
+### 配置 Chrony
+
+已有 `ntpd` 时先确认迁移窗口；不要同时运行两套校时服务。内网节点使用批准的内部 NTP 源。
+
+```bash
 yum install -y chrony
+cp -a /etc/chrony.conf "/etc/chrony.conf.bak.$(date +%Y%m%d-%H%M%S)"
+vi /etc/chrony.conf
+```
 
-# 配置 chrony（使用国内 NTP 源）
-cat > /etc/chrony.conf << 'EOF'
-# 阿里云 NTP 服务器
+替换不再使用的 `server` 条目，保留其他站点配置。公网源示例：
+
+```conf
 server ntp.aliyun.com iburst
 server ntp1.aliyun.com iburst
 server ntp2.aliyun.com iburst
 server cn.ntp.org.cn iburst
-
-# 时间偏差超过 1 秒时允许步进式调整
-makestep 1.0 3
-
-# 启用 RTC 同步
-rtcsync
-
-# 日志目录
-logdir /var/log/chrony
-EOF
-
-# 启动 chrony
-systemctl enable chronyd --now
-
-# 验证
-chronyc sources -v
-timedatectl status
 ```
+
+原配置中的 `makestep 1.0 3`、`rtcsync` 和 `logdir /var/log/chrony` 按站点策略保留。已有业务且时间偏差较大时，先评估步进校时的影响。
+
+保存后重启服务加载配置，再检查同步：
+
+```bash
+systemctl enable chronyd
+systemctl restart chronyd
+systemctl is-active chronyd
+chronyc sources -v
+chronyc tracking
+```
+
+服务应为 `active`；同步建立后，预期 NTP 服务器应有 `^*` 标记，`Leap status` 应为 `Normal`。如果一直未同步，检查源地址、DNS 和 UDP 123 连通性。需要回退时恢复备份，重启 `chronyd` 后复验。
 
 ---
 
