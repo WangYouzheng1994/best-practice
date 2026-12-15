@@ -307,6 +307,8 @@ cat /sys/kernel/mm/transparent_hugepage/enabled
 cat /sys/kernel/mm/transparent_hugepage/defrag
 ```
 
+方括号 `[]` 内是当前生效的模式。Redis 主机的验收标准是：`enabled` 显示 `always madvise [never]`，`defrag`（若存在）也选中 `[never]`，其余候选值可能因内核而异。`[madvise]` 表示按需启用，不等于关闭；显示 `[madvise]` 或其他非 `[never]` 模式时，继续执行下面的关闭步骤。临时修改后和下次重启后，都用上面两条命令复查。
+
 临时关闭：
 
 ```bash

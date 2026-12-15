@@ -150,10 +150,10 @@ Generic 二进制包不负责安装系统依赖，需要手动确认依赖齐全
 
 ```bash
 apt update
-apt install lsof net-tools tar xz-utils libaio1t64 libnuma1 libncurses6 libtinfo6 libssl3t64 openssl perl libjson-perl
+apt install lsof net-tools tar xz-utils libnuma1 libncurses6 libtinfo6 libssl3t64 openssl perl libjson-perl
 ```
 
-解压后运行第 4 节的 `ldd` 检查。特别注意：Noble 的 `libaio1t64` 不保证提供旧二进制要求的 `libaio.so.1`；若有 `not found`，不要继续初始化；本手册示例包所需的旧库按第 4.5.1 节处理，不手工伪造库软链接。
+解压后按第 4.5 节检查运行库。若 `mysqld` 缺 `libaio.so.1`，按第 4.5.1 节安装 `libaio1`。
 
 ### 3.3 创建数据目录规划
 
@@ -298,110 +298,53 @@ chmod 644 /etc/profile.d/myenv.sh
 source /etc/profile.d/myenv.sh
 ```
 
-验证版本：
+检查命令路径：
 
 ```bash
-mysql --version
-mysqld --version
-which mysql
-which mysqld
+command -v mysql mysqld
 ```
 
-期望 `which mysql` 和 `which mysqld` 指向 `/data/module/mysql/bin/`。
+应分别输出 `/data/module/mysql/bin/mysql` 和 `/data/module/mysql/bin/mysqld`。版本在第 4.5 节检查。
 
 ### 4.5 检查动态库依赖
 
-先清除本次命令继承的 `LD_LIBRARY_PATH`，检查新版能否使用系统库。
-
 ```bash
-env -u LD_LIBRARY_PATH ldd /data/module/mysql/bin/mysqld
-env -u LD_LIBRARY_PATH ldd /data/module/mysql/bin/mysql
+ldd /data/module/mysql/bin/mysqld
+ldd /data/module/mysql/bin/mysql
 ```
 
-如果有 `not found`，按第 4.5.1 节处理。两条均通过时，执行以下命令确认服务端和客户端都能输出 `8.4.13` 系列版本（归档文件名为 `8.4.13.1`），再继续配置。
+如果 `mysqld` 仅缺 `libaio.so.1`，按第 4.5.1 节处理后重跑这两条命令。若还有其他 `not found`，先核对安装包和缺失的库，暂缓初始化。
+
+两条 `ldd` 均无 `not found` 后，验证版本：
 
 ```bash
-env -u LD_LIBRARY_PATH /data/module/mysql/bin/mysqld --version
-env -u LD_LIBRARY_PATH /data/module/mysql/bin/mysql --version
+/data/module/mysql/bin/mysqld --version
+/data/module/mysql/bin/mysql --version
 ```
 
-#### 4.5.1 Ubuntu 24.04 缺库处理
+两条命令均应成功并显示 `8.4.13` 系列版本（归档文件名为 `8.4.13.1`）。通过后继续部署。
 
-若 `mysql --version` 正常，但 `mysqld` 报 `libaio.so.1` 找不到，**只处理 `libaio1`**。只有客户端实际报缺 `libncurses.so.5` 或 `libtinfo.so.5` 时，才另外处理这两个库。
+#### 4.5.1 安装 libaio1
 
-**1. 准备下载包。** 在下表的镜像目录按文件名下载 Jammy `amd64` 包，核对对应的 SHA-256。先创建上传目录：
+若已通过第 4.5 节，跳过本节。需要补库时，从阿里云镜像目录下载 Jammy `amd64` 包 `libaio1_0.3.112-13build1_amd64.deb`，按可信来源提供的 SHA-256 校验。[阿里云 libaio 镜像目录](https://mirrors.aliyun.com/ubuntu/pool/main/liba/libaio/)
 
 ```bash
 sudo mkdir -p /data/module/mysql/mysql-compat
 ```
 
-将 `.deb` 放入该目录。若 SSH 账号无法直接上传到这里，先传到自己的家目录，再用 `sudo cp` 复制到此目录。已上传到其他位置时，也可直接在下列命令中使用包的实际绝对路径。
-
-| 缺少的库 | 镜像目录 | 下载文件 |
-| --- | --- | --- |
-| `libaio.so.1` | [libaio](https://mirrors.aliyun.com/ubuntu/pool/main/liba/libaio/) | `libaio1_0.3.112-13build1_amd64.deb` |
-| `libncurses.so.5` | [ncurses](https://mirrors.aliyun.com/ubuntu/pool/universe/n/ncurses/) | `libncurses5_6.3-2ubuntu0.4_amd64.deb` |
-| `libtinfo.so.5` | [ncurses](https://mirrors.aliyun.com/ubuntu/pool/universe/n/ncurses/) | `libtinfo5_6.3-2ubuntu0.4_amd64.deb` |
-
-**2. 按缺库结果处理。** `mysqld` 缺 `libaio.so.1` 时，方式 A 和 B 任选其一。只有客户端缺库时，直接执行方式 B 的客户端补库命令。包在其他位置时，替换为实际绝对路径。
-
-**方式 A：直接安装到系统。** 先模拟安装：
+将 `.deb` 上传到该目录。若 SSH 账号无法直接上传，先传到自己的家目录，再用 `sudo cp` 复制进去。先模拟安装：
 
 ```bash
 sudo apt install --simulate /data/module/mysql/mysql-compat/libaio1_0.3.112-13build1_amd64.deb
 ```
 
-模拟结果仅新增 `libaio1`，其他软件包没有升级、降级或移除，且站点允许使用 Jammy 兼容包时，再执行：
+模拟结果应为仅新增 `libaio1`，没有升级、降级或移除其他包。有冲突就先停。确认后正式安装：
 
 ```bash
 sudo apt install /data/module/mysql/mysql-compat/libaio1_0.3.112-13build1_amd64.deb
 ```
 
-有依赖冲突或涉及其他软件包时，改用方式 B。保持 Ubuntu 24.04 的 APT 源配置。
-
-**方式 B：只给 MySQL 解包。** 目标目录已有内容时，先核对版本。创建兼容库目录：
-
-```bash
-sudo install -d -o root -g root -m 0755 /data/module/mysql-compat
-```
-
-服务端缺 `libaio.so.1` 时执行：
-
-```bash
-sudo dpkg-deb -x /data/module/mysql/mysql-compat/libaio1_0.3.112-13build1_amd64.deb /data/module/mysql-compat
-find /data/module/mysql-compat -name 'libaio.so.1' -ls
-```
-
-`find` 应列出 `libaio.so.1`。客户端缺 `libncurses.so.5` 或 `libtinfo.so.5` 时，解包同一完整版本的两个客户端库：
-
-```bash
-sudo dpkg-deb -x /data/module/mysql/mysql-compat/libncurses5_6.3-2ubuntu0.4_amd64.deb /data/module/mysql-compat
-sudo dpkg-deb -x /data/module/mysql/mysql-compat/libtinfo5_6.3-2ubuntu0.4_amd64.deb /data/module/mysql-compat
-```
-
-**3. 验证服务端和客户端。** 使用方式 A 时，先按第 4.5 节重跑两条 `ldd` 和两条 `--version`。如果仅客户端仍缺 `libncurses.so.5` 或 `libtinfo.so.5`，按方式 B 只解包配套的两个客户端库，服务端继续使用系统库。
-
-需要隔离库时，先在当前会话设置：
-
-```bash
-MYSQL_COMPAT_LIBS=/data/module/mysql-compat/lib/x86_64-linux-gnu:/data/module/mysql-compat/usr/lib/x86_64-linux-gnu
-```
-
-服务端使用隔离库时，执行：
-
-```bash
-LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" ldd /data/module/mysql/bin/mysqld
-LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" /data/module/mysql/bin/mysqld --version
-```
-
-客户端使用隔离库时，执行：
-
-```bash
-LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" ldd /data/module/mysql/bin/mysql
-LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" /data/module/mysql/bin/mysql --version
-```
-
-两个程序都须通过验收：`ldd` 无 `not found`，版本命令正常输出 `8.4.13` 系列版本。只给使用隔离库的程序加此前缀，勿写入全局 `myenv.sh`。服务端仅在使用隔离库时才按第 6–8 节补库路径；客户端若使用隔离库，后续执行 `mysql` 和 `mysqladmin` 时也带上该前缀。上线前验证初始化、启动和连接，并跟踪所用兼容库的安全更新。
+安装后按第 4.5 节复查两条 `ldd` 和两条版本命令。`mysqld` 的 `libaio.so.1` 应解析到系统库路径，检查通过后再继续。
 
 ### 4.6 清理默认 MariaDB 干扰
 
@@ -637,18 +580,10 @@ MySQL 生产实例禁止使用默认端口 `3306`。端口规划必须遵循《�
 | 128 GB | 80G                       | 8                              | 2000              |
 
 
-写好 `my.cnf` 后，按运行库的使用方式任选一组命令。使用系统库（含方式 A）时执行：
+写好 `my.cnf` 后，以 `mysql` 用户校验配置：
 
 ```bash
 sudo -u mysql /data/module/mysql/bin/mysqld --defaults-file=/data/module/mysql/conf/my.cnf --validate-config
-echo $?
-```
-
-服务端使用隔离库时执行：
-
-```bash
-MYSQL_COMPAT_LIBS=/data/module/mysql-compat/lib/x86_64-linux-gnu:/data/module/mysql-compat/usr/lib/x86_64-linux-gnu
-sudo -u mysql env LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" /data/module/mysql/bin/mysqld --defaults-file=/data/module/mysql/conf/my.cnf --validate-config
 echo $?
 ```
 
@@ -673,16 +608,10 @@ ls -la /data/module/mysql/undo
 
 ### 7.2 执行初始化
 
-确认第 6 节校验通过后，按运行库的使用方式任选一条初始化命令，生成临时 root 密码。使用系统库（含方式 A）时执行：
+确认第 6 节校验通过后，执行安全初始化，生成临时 root 密码：
 
 ```bash
 sudo /data/module/mysql/bin/mysqld --defaults-file=/data/module/mysql/conf/my.cnf --initialize --user=mysql
-```
-
-服务端使用隔离库时执行下列命令。若已换终端，先重新执行第 6 节的 `MYSQL_COMPAT_LIBS` 赋值。
-
-```bash
-sudo env LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" /data/module/mysql/bin/mysqld --defaults-file=/data/module/mysql/conf/my.cnf --initialize --user=mysql
 ```
 
 查看临时密码：
@@ -691,7 +620,7 @@ sudo env LD_LIBRARY_PATH="$MYSQL_COMPAT_LIBS" /data/module/mysql/bin/mysqld --de
 grep 'temporary password' /data/module/mysql/logs/error.log
 ```
 
-仅测试环境可用下列命令替代上面的安全初始化。服务端使用隔离库时，沿用上一条带兼容库的命令，将 `--initialize` 换成 `--initialize-insecure`。
+仅测试环境可用下列命令替代上面的安全初始化：
 
 ```bash
 mysqld --defaults-file=/data/module/mysql/conf/my.cnf --initialize-insecure --user=mysql
@@ -732,12 +661,6 @@ TimeoutStopSec=600
 WantedBy=multi-user.target
 ```
 
-服务端使用第 4.5.1 节的隔离库时，在同一个文件的 `[Service]` 下补一行：
-
-```ini
-Environment="LD_LIBRARY_PATH=/data/module/mysql-compat/lib/x86_64-linux-gnu:/data/module/mysql-compat/usr/lib/x86_64-linux-gnu"
-```
-
 保存后重新加载并确认服务文件：
 
 ```bash
@@ -746,10 +669,10 @@ sudo systemctl daemon-reload
 
 ```bash
 systemctl cat mysqld
-systemctl show mysqld -p FragmentPath -p DropInPaths -p Environment -p EnvironmentFiles -p UnsetEnvironment
+systemctl show mysqld -p FragmentPath -p DropInPaths
 ```
 
-`FragmentPath` 应指向 `/etc/systemd/system/mysqld.service`。服务端使用隔离库时，确认 `Environment` 中的 `LD_LIBRARY_PATH` 与上面一致，且未被 `EnvironmentFiles` 列出的文件覆盖或被 `UnsetEnvironment` 清除。服务端改用系统库时，只清理本实例旧配置中指向 `mysql-compat` 的设置，包括相关 drop-in 或环境文件，再重新加载并复查。确认后继续第 9 节。
+`FragmentPath` 应指向 `/etc/systemd/system/mysqld.service`。若有 drop-in，核对是否符合预期，再继续第 9 节。
 
 > 注意：`ExecStart` 使用 `/data/module/mysql/bin/mysqld` 软链接路径。升级时只切换 `/data/module/mysql` 软链接，服务文件通常不需要修改。
 
@@ -903,7 +826,7 @@ ss -lntp | grep ':13306'
 
 ## 11. 变更与回滚建议
 
-服务端使用隔离库时，本章手动执行 `mysqld` 参照第 6 节带上兼容库路径。升级或回滚前，按第 4.5 节重新检查目标版本的运行库。
+升级或回滚前，按第 4.5 节重新检查目标版本的运行库。
 
 ### 11.1 配置变更流程
 
