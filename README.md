@@ -62,6 +62,7 @@ export REDIS_HOME=/data/module/redis7.2
 
 ## Linux 通用文档
 
+- [Bash 启动模式与 SSH 远程执行环境](linux/Bash启动模式与SSH远程执行环境.md)
 - [NVM 与 Node.js 生产环境配置手册](linux/NVM与Node.js生产环境配置手册.md)
 
 ## Windows 与虚拟化
