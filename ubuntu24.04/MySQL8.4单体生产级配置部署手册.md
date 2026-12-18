@@ -743,7 +743,7 @@ FLUSH PRIVILEGES;
 
 ### 9.5 创建远程运维账号
 
-root 仅允许本机登录。远程运维统一使用独立账号，并限制为堡垒机或运维网段：
+新部署建议保留 `root` 仅本机登录。远程运维使用独立账号，并限制为堡垒机或运维网段。**如果现有业务必须远程使用 `root`，跳过下面这组 SQL，改按本节末尾的兼容配置执行。**
 
 ```sql
 DROP USER IF EXISTS 'root'@'%';
@@ -752,7 +752,27 @@ GRANT ALL PRIVILEGES ON *.* TO 'dbadmin'@'10.10.30.%' WITH GRANT OPTION;
 FLUSH PRIVILEGES;
 ```
 
-将 `10.10.30.%` 替换为实际堡垒机或运维网段，禁止使用 `%` 放开所有来源。
+将 `10.10.30.%` 替换为实际堡垒机或运维网段。
+
+#### 现有业务兼容：允许 `root` 远程登录
+
+`'root'@'%'` 是单独的高权限账号，不替换 `'root'@'localhost'`。先确认 MySQL 监听业务所需的私网地址，且防火墙或安全组只向批准的业务节点和运维入口开放 TCP `13306`，不对公网开放。确认业务客户端支持 TLS 后，在本机使用 `'root'@'localhost'` 执行：
+
+```sql
+CREATE USER 'root'@'%' IDENTIFIED BY '<REMOTE_ROOT_STRONG_PASSWORD>' REQUIRE SSL;
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;
+SHOW GRANTS FOR 'root'@'%';
+```
+
+如果 `'root'@'%'` 已存在，先检查现有权限和连接方，不要先删除账号或直接改密。`CREATE USER` 和 `GRANT` 即时生效，无需执行 `FLUSH PRIVILEGES`。
+
+从获准的业务节点测试（把 `mysql.internal.example` 换成实际地址）：
+
+```bash
+mysql -h mysql.internal.example -P 13306 -u root -p --ssl-mode=REQUIRED
+```
+
+登录后执行 `SELECT CURRENT_USER();`，应返回 `root@%`；再从未获准的来源确认端口不可达。生产连接建议校验服务端证书和主机名。
 
 ### 9.6 创建业务账号
 
